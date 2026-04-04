@@ -17,7 +17,7 @@ typedef struct { fix32 x, y, z; } Star3D;
 typedef struct { fix32 x, y, vx, vy; u8 life; } Particle;
 typedef struct { fix32 x, y, vx, vy; } Enemy;
 
-#define MAX_STARS        28
+#define MAX_STARS        20
 #define MAX_PARTICLES    10
 #define MAX_ENEMIES      4
 #define STAR_SPRITE_SIZE 1
@@ -124,7 +124,9 @@ static void drawSpriteField(void) {
     u16 maxSprites = MAX_STARS + MAX_PARTICLES + MAX_ENEMIES;
 
     for (u16 i = 0; i < MAX_STARS; i++) {
-        fix32 invZ = F32_div(FIX32(120), stars[i].z);
+        fix32 z = stars[i].z;
+        if (z < FIX32(10)) z = FIX32(10); // Z-Clipping
+        fix32 invZ = F32_div(FIX32(120), z);
         s16 sx = F32_toInt(F32_mul(stars[i].x, invZ)) + SCREEN_CX - 4;
         s16 sy = F32_toInt(F32_mul(stars[i].y, invZ)) + SCREEN_CY - 4;
 
@@ -189,10 +191,12 @@ static void drawCube(const Point3D world[8], const Face faces[6]) {
     }
 
     for (u16 i = 0; i < 8; i++) {
-        fix32 invZ = F32_div(FIX32(120), rotated[i].z);
+        fix32 z = rotated[i].z;
+        if (z < FIX32(10)) z = FIX32(10); // Z-Clipping
+        fix32 invZ = F32_div(FIX32(120), z);
         projected[i].x = F32_toInt(F32_mul(rotated[i].x, invZ)) + SCREEN_CX;
         projected[i].y = F32_toInt(F32_mul(rotated[i].y, invZ)) + SCREEN_CY;
-        projected[i].z = rotated[i].z;
+        projected[i].z = z;
     }
 
     for (u16 i = 0; i < 6; i++) {
@@ -322,6 +326,8 @@ int main(bool hardReset) {
         VDP_drawTextBG(WINDOW, str, 0, 1);
         VDP_drawTextBG(WINDOW, "A=Wire B=Solid", 0, 2);
         VDP_drawTextBG(WINDOW, "HCM TELEMETRY v1.1", 0, 3);
+
+        BMP_flip(1);
     }
     return 0;
 }
