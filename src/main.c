@@ -37,6 +37,13 @@ static u8 effect_mode = 1; // 0: Wireframe, 1: Solid + Parallax
 static u16 parallax_offset = 0;
 static u16 starTileIndex = 0;
 
+// Função auxiliar de clamping (travar valor entre min e max)
+static inline s16 clamp_coord(s16 value, s16 min, s16 max) {
+    if (value < min) return min;
+    if (value > max) return max;
+    return value;
+}
+
 static const u32 spriteTileData[8] = {
     0x00000000,
     0x00000000,
@@ -242,10 +249,12 @@ static void drawCube(const Point3D world[8], const Face faces[6]) {
         for (u16 e = 0; e < 4; e++) {
             u16 a = face->indices[e];
             u16 b = face->indices[(e + 1) & 3];
-            line.pt1.x = projected[a].x;
-            line.pt1.y = projected[a].y;
-            line.pt2.x = projected[b].x;
-            line.pt2.y = projected[b].y;
+            
+            // AJUSTE CRÍTICO: Clamping de coordenadas antes do desenho
+            line.pt1.x = clamp_coord(projected[a].x, 0, 255);
+            line.pt1.y = clamp_coord(projected[a].y, 0, 159);
+            line.pt2.x = clamp_coord(projected[b].x, 0, 255);
+            line.pt2.y = clamp_coord(projected[b].y, 0, 159);
             line.col = color;
             BMP_drawLine(&line);
         }
