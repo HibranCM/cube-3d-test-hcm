@@ -2,7 +2,7 @@
 #include "resources.h"
 
 /**
- * HCM TELEMETRY SYSTEM v1.1
+ * HCM TELEMETRY SYSTEM v1.2.2
  * Demo 3D com Cubo Rotativo, Starfield por Sprites,
  * Plane B tile-based, e uma HUD em Window layer.
  *
@@ -24,8 +24,8 @@ typedef struct { fix32 x, y, vx, vy; } Enemy;
 #define STAR_SPEED       FIX32(4)
 #define STAR_RESET_Z     FIX32(220)
 #define STAR_NEAR_Z      FIX32(12)
-#define CUBE_SIZE        FIX32(30)
-#define CUBE_DISTANCE    FIX32(110)
+#define CUBE_SIZE        FIX32(40) // Aumentado de 35
+#define CUBE_DISTANCE    FIX32(80) // Aproximado de 85
 #define SCREEN_CX        128
 #define SCREEN_CY        80
 
@@ -144,13 +144,11 @@ static void drawSpriteField(void) {
         }
     }
 
-    updateEnemies();
     for (u16 i = 0; i < MAX_ENEMIES; i++) {
         spriteIndices[spriteCount] = i | (1 << 8); // 1 para enemy
         spriteCount++;
     }
 
-    updateParticles();
     for (u16 i = 0; i < MAX_PARTICLES; i++) {
         spriteIndices[spriteCount] = i | (2 << 8); // 2 para particle
         spriteCount++;
@@ -287,7 +285,7 @@ int main(bool hardReset) {
 
     VDP_setScrollingMode(HSCROLL_LINE, VSCROLL_PLANE);
     VDP_setWindowOnTop(4);
-    VDP_drawImageEx(BG_B, &bgb_metropole, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, 0), 0, 0, FALSE, DMA);
+    VDP_drawImageEx(BG_B, &bgb_metropole, TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, 64), 0, 0, FALSE, DMA);
 
     initEffects();
     starTileIndex = TILE_USER_MAX_INDEX - 16;
@@ -306,19 +304,22 @@ int main(bool hardReset) {
         {{3,2,6,7}, 12}, {{4,5,1,0}, 13}
     };
 
-    // HUD fixa
+    // HUD FIXA (Desenha fora do loop)
     VDP_drawTextBG(WINDOW, "ANG X:      Y:      Z:     ", 0, 0);
     VDP_drawTextBG(WINDOW, "MODE:      ", 0, 1);
     VDP_drawTextBG(WINDOW, "A=Wire B=Solid", 0, 2);
-    VDP_drawTextBG(WINDOW, "HCM TELEMETRY v1.1", 0, 3);
+    VDP_drawTextBG(WINDOW, "HCM TELEMETRY v1.2.2", 0, 3);
+
+    // Limpeza de Buffer (Resolve o Cubo Duplo)
+    BMP_clear();
+    BMP_flip(1);
+    BMP_clear();
+    BMP_flip(1);
 
     while (1) {
+        // 1. INPUT & LOGICA (Calcula tudo antes de desenhar)
         angX = (angX + 2) & 1023;
         angY = (angY + 3) & 1023;
-
-        if (effect_mode == 1) {
-            parallax_offset++;
-        }
 
         u16 joy = JOY_readJoypad(JOY_1);
         if (joy & BUTTON_UP)    angX = (angX - 10) & 1023;
@@ -326,46 +327,44 @@ int main(bool hardReset) {
         if (joy & BUTTON_LEFT)  angY = (angY - 10) & 1023;
         if (joy & BUTTON_RIGHT) angY = (angY + 10) & 1023;
         if (joy & BUTTON_X)     angZ = (angZ - 8) & 1023;
-        if (joy & BUTTON_Y)     angZ = (angZ + 8) & 1023;
-        if (joy & BUTTON_Z)     angZ = (angZ - 8) & 1023;
+        if (joy & BUTTON_Z)     angZ = (angZ + 8) & 1023;
 
-        if (joy & BUTTON_A) {
-            effect_mode = 0;
-            parallax_offset = 0;
-        }
-        if (joy & BUTTON_B) {
-            effect_mode = 1;
-            parallax_offset = 0;
-        }
+        if (joy & BUTTON_A) effect_mode = 0; // Wireframe
+        if (joy & BUTTON_B) effect_mode = 1; // Solid
 
-        BMP_clear();
+        // Atualiza lógica de efeitos (Stars, Enemies, Particles)
+        updateStars();
+        updateEnemies();
+        updateParticles();
 
-        // Parallax otimizado
-        static s16 lines[160];
+        // 2. DESENHO NO BITMAP (Cubo)
+        BMP_clear(); // Garante que o buffer atual seja limpo
+        drawCube(cube, cubeFaces);
+        
+        // MOVA O FPS PARA O RODAPÉ (Evita o "H20.0este")
+        BMP_showFPS(1, 1, 18); 
+
+        // 3. COMANDOS VDP (Sprites e Background)
+        drawSpriteField();
+
         if (effect_mode == 1) {
-            parallax_offset++;
+            static s16 lines[160];
+            parallax_offset++; // INCREMENTO ÚNICO AQUI
             for (u16 i = 0; i < 160; i++) {
                 lines[i] = (parallax_offset * i) >> 5;
             }
             VDP_setHorizontalScrollLine(BG_B, 0, lines, 160, DMA);
         }
 
-        updateStars();
-        drawSpriteField();
-        drawCube(cube, cubeFaces);
-        BMP_showFPS(1, 22, 1);
-
-        // HUD otimizada
+        // 4. HUD FIXA (Escreve apenas os valores)
         char str[16];
-        sprintf(str, "%-4d", angX);
-        VDP_drawTextBG(WINDOW, str, 7, 0);
-        sprintf(str, "%-4d", angY);
-        VDP_drawTextBG(WINDOW, str, 15, 0);
-        sprintf(str, "%-4d", angZ);
-        VDP_drawTextBG(WINDOW, str, 23, 0);
+        intToStr(angX, str, 4); VDP_drawTextBG(WINDOW, str, 7, 0);
+        intToStr(angY, str, 4); VDP_drawTextBG(WINDOW, str, 15, 0);
+        intToStr(angZ, str, 4); VDP_drawTextBG(WINDOW, str, 23, 0);
         VDP_drawTextBG(WINDOW, effect_mode ? "SOLID" : "WIRE ", 6, 1);
 
-        BMP_flip(1);
+        // 5. FLIP FINAL
+        BMP_flip(1); // O '1' faz o VSync e troca os buffers de forma limpa
     }
     return 0;
 }
