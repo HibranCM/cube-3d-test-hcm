@@ -121,8 +121,9 @@ static void updateEnemies(void) {
 static void drawSpriteField(void) {
     u16 spriteAttr = TILE_ATTR_FULL(PAL0, FALSE, FALSE, FALSE, starTileIndex);
     u16 spriteCount = 0;
-    u16 maxSprites = MAX_STARS + MAX_PARTICLES + MAX_ENEMIES;
+    u16 spriteIndices[MAX_STARS + MAX_PARTICLES + MAX_ENEMIES];
 
+    // Primeiro, coletar quais sprites serão desenhados
     for (u16 i = 0; i < MAX_STARS; i++) {
         fix32 z = stars[i].z;
         if (z < FIX32(10)) z = FIX32(10); // Z-Clipping
@@ -131,28 +132,45 @@ static void drawSpriteField(void) {
         s16 sy = F32_toInt(F32_mul(stars[i].y, invZ)) + SCREEN_CY - 4;
 
         if (sx >= -8 && sx < 256 && sy >= -8 && sy < 160) {
-            u8 link = (spriteCount + 1 < maxSprites) ? spriteCount + 1 : 0;
-            VDP_setSpriteFull(spriteCount, sx, sy, SPRITE_SIZE(STAR_SPRITE_SIZE, STAR_SPRITE_SIZE), spriteAttr, link);
+            spriteIndices[spriteCount] = i | (0 << 8); // 0 para star
             spriteCount++;
         }
     }
 
     updateEnemies();
     for (u16 i = 0; i < MAX_ENEMIES; i++) {
-        s16 ex = F32_toInt(enemies[i].x) - 4;
-        s16 ey = F32_toInt(enemies[i].y) - 4;
-        u8 link = (spriteCount + 1 < maxSprites) ? spriteCount + 1 : 0;
-        VDP_setSpriteFull(spriteCount, ex, ey, SPRITE_SIZE(STAR_SPRITE_SIZE, STAR_SPRITE_SIZE), spriteAttr, link);
+        spriteIndices[spriteCount] = i | (1 << 8); // 1 para enemy
         spriteCount++;
     }
 
     updateParticles();
     for (u16 i = 0; i < MAX_PARTICLES; i++) {
-        s16 px = F32_toInt(particles[i].x) - 4;
-        s16 py = F32_toInt(particles[i].y) - 4;
-        u8 link = (spriteCount + 1 < maxSprites) ? spriteCount + 1 : 0;
-        VDP_setSpriteFull(spriteCount, px, py, SPRITE_SIZE(STAR_SPRITE_SIZE, STAR_SPRITE_SIZE), spriteAttr, link);
+        spriteIndices[spriteCount] = i | (2 << 8); // 2 para particle
         spriteCount++;
+    }
+
+    // Agora, definir os sprites com links corretos
+    for (u16 s = 0; s < spriteCount; s++) {
+        u16 index = spriteIndices[s] & 0xFF;
+        u8 type = spriteIndices[s] >> 8;
+        u8 link = (s + 1 < spriteCount) ? s + 1 : 0;
+        s16 x, y;
+
+        if (type == 0) { // star
+            fix32 z = stars[index].z;
+            if (z < FIX32(10)) z = FIX32(10);
+            fix32 invZ = F32_div(FIX32(120), z);
+            x = F32_toInt(F32_mul(stars[index].x, invZ)) + SCREEN_CX - 4;
+            y = F32_toInt(F32_mul(stars[index].y, invZ)) + SCREEN_CY - 4;
+        } else if (type == 1) { // enemy
+            x = F32_toInt(enemies[index].x) - 4;
+            y = F32_toInt(enemies[index].y) - 4;
+        } else { // particle
+            x = F32_toInt(particles[index].x) - 4;
+            y = F32_toInt(particles[index].y) - 4;
+        }
+
+        VDP_setSpriteFull(s, x, y, SPRITE_SIZE(STAR_SPRITE_SIZE, STAR_SPRITE_SIZE), spriteAttr, link);
     }
 
     if (spriteCount > 0) {
@@ -279,6 +297,12 @@ int main(bool hardReset) {
         {{3,2,6,7}, 12}, {{4,5,1,0}, 13}
     };
 
+    // HUD fixa
+    VDP_drawTextBG(WINDOW, "ANG X:      Y:      Z:     ", 0, 0);
+    VDP_drawTextBG(WINDOW, "MODE:      ", 0, 1);
+    VDP_drawTextBG(WINDOW, "A=Wire B=Solid", 0, 2);
+    VDP_drawTextBG(WINDOW, "HCM TELEMETRY v1.1", 0, 3);
+
     while (1) {
         angX = (angX + 2) & 1023;
         angY = (angY + 3) & 1023;
@@ -307,25 +331,30 @@ int main(bool hardReset) {
 
         BMP_clear();
 
+        // Parallax otimizado
         static s16 lines[160];
-        for (u16 i = 0; i < 160; i++) {
-            lines[i] = (parallax_offset * i) >> 5;
+        if (effect_mode == 1) {
+            parallax_offset++;
+            for (u16 i = 0; i < 160; i++) {
+                lines[i] = (parallax_offset * i) >> 5;
+            }
+            VDP_setHorizontalScrollLine(BG_B, 0, lines, 160, DMA);
         }
-        VDP_setHorizontalScrollLine(BG_B, 0, lines, 160, CPU);
 
         updateStars();
         drawSpriteField();
         drawCube(cube, cubeFaces);
         BMP_showFPS(1, 22, 1);
 
-        VDP_clearTextBG(WINDOW, 0, 0, 40);
-        char str[32];
-        sprintf(str, "X:%d Y:%d Z:%d", angX, angY, angZ);
-        VDP_drawTextBG(WINDOW, str, 0, 0);
-        sprintf(str, "MODE:%s", effect_mode ? "SOLID" : "WIRE");
-        VDP_drawTextBG(WINDOW, str, 0, 1);
-        VDP_drawTextBG(WINDOW, "A=Wire B=Solid", 0, 2);
-        VDP_drawTextBG(WINDOW, "HCM TELEMETRY v1.1", 0, 3);
+        // HUD otimizada
+        char str[16];
+        sprintf(str, "%-4d", angX);
+        VDP_drawTextBG(WINDOW, str, 7, 0);
+        sprintf(str, "%-4d", angY);
+        VDP_drawTextBG(WINDOW, str, 15, 0);
+        sprintf(str, "%-4d", angZ);
+        VDP_drawTextBG(WINDOW, str, 23, 0);
+        VDP_drawTextBG(WINDOW, effect_mode ? "SOLID" : "WIRE ", 6, 1);
 
         BMP_flip(1);
     }
